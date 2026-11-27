@@ -2,7 +2,7 @@
 # install.sh - pasang SlowDNS + menu kelola user di VPS Marzban
 # Sumber: https://github.com/sodekah027/mayling-slowdns
 set -euo pipefail
-BASE_URL="https://raw.githubusercontent.com/sodekah027/mayling-slowdns/main"
+BASE_URL="https://cdn.jsdelivr.net/gh/sodekah027/mayling-slowdns@main"
 ETC=/etc/dnstt
 SCRIPTS=/usr/local/bin
 
@@ -84,7 +84,7 @@ install_flow() {
   echo "IP publik: ${ip:-tidak terdeteksi}"
   read -rp "IP publik utk DNS [${ip}]: " x; ip=${x:-$ip}
   [ -n "$ip" ] || { c_e "IP wajib"; return; }
-  read -rp "SSH user tunnel [root]: " usr; usr=${usr:-root}
+  read -rp "SSH user tunnel (buat lewat menu 2) [vpn]: " usr; usr=${usr:-vpn}
   read -rp "SSH port [22]: " port; port=${port:-22}
   read -rp "MTU [1232]: " mtu; mtu=${mtu:-1232}
 
@@ -94,7 +94,7 @@ install_flow() {
   read -rp "Global API Key: " CF_KEY
   local zid; zid=$(resolve_zone "$host") || { c_e "zone tak ditemukan"; return; }
   cf_upsert "$zid" A "$host" "$ip"
-  cf_upsert "$zid" NS "$base.$host" "ns.$host"
+  cf_upsert "$zid" NS "$base.$host" "dewa.$host"
   c_r "DNS A + NS dibuat"
 
   mkdir -p "$ETC"; chmod 700 "$ETC"
