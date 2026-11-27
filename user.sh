@@ -28,6 +28,27 @@ mkpw() {
   else tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16; fi
 }
 
+# cetak data lengkap (mode SlowDNS)
+info_block() {
+  local u=$1 p=$2 ex=$3 c=/etc/dnstt/config
+  local ip host base pub ns
+  ip=$(grep -E '^IPV4=' "$c" 2>/dev/null | cut -d= -f2-)
+  host=$(grep -E '^HOST=' "$c" 2>/dev/null | cut -d= -f2-)
+  base=$(grep -E '^BASE=' "$c" 2>/dev/null | cut -d= -f2-)
+  pub=$(cat /etc/dnstt/slowdns.pub 2>/dev/null)
+  ns="${base}.${host}"
+  echo
+  c_r "===== DATA AKUN ====="
+  echo "  Mode        : SlowDNS"
+  echo "  DNS         : ${ip:-?}:53"
+  echo "  NS          : ${ns}"
+  echo "  Kunci publik: ${pub:-?}"
+  echo "  SSH         : ${host:-?}:22"
+  echo "  Username    : $u"
+  echo "  Password    : ${p:-?}"
+  echo "  Expired     : $ex"
+}
+
 add_user() {
   prep
   read -rp "Nama user: " name
@@ -54,18 +75,16 @@ add_user() {
   else
     exp="permanen"
   fi
-  echo "$name:$exp:$days" >>"$LIST"
+  echo "$name:$exp:$days:$pw" >>"$LIST"
   c_r "OK user dibuat"
-  echo "  user     : $name"
-  echo "  password : $pw"
-  echo "  expired  : $exp"
+  info_block "$name" "$pw" "$exp"
 }
 
 list_users() {
   prep
   [ -s "$LIST" ] || { c_y "belum ada user"; return; }
   printf '%-18s %-12s %-10s %s\n' USER EXPIRED SISA UID
-  while IFS=: read -r n e d; do
+  while IFS=: read -r n e d _p; do
     [ -n "$n" ] || continue
     id "$n" >/dev/null 2>&1 || { printf '%-18s %-12s %-10s %s\n' "$n" "$e" "deleted" "-"; continue; }
     local sisa
@@ -96,4 +115,5 @@ menu() {
 }
 
 prep
+[ "${1:-}" = info ] && { shift; u=$1; line=$(grep -E "^$u:" "$LIST" 2>/dev/null); info_block "$u" "$(echo "$line" | cut -d: -f4)" "$(echo "$line" | cut -d: -f2)"; exit 0; }
 menu
