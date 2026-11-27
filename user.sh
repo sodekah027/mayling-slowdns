@@ -33,14 +33,15 @@ add_user() {
   if id "$name" >/dev/null 2>&1; then c_e "user $name sudah ada"; return; fi
   read -rp "Masa aktif hari (0=permanen): " days
   days=${days:-30}
-  local pw exp
+  local pw exp h
   pw=$(mkpw)
   useradd -m -s /bin/bash "$name"
-  echo "$name:$pw" | chpasswd
+  h=$(openssl passwd -6 "$pw")
+  usermod -p "$h" "$name" 2>/dev/null || echo "$name:$pw" | chpasswd
   if [ "$days" != 0 ]; then
     exp=$(date -d "+$days days" +%F)
     chage -E "$exp" "$name"
-    echo "userdel -r $name >/dev/null 2>&1; sed -i 's#^$name:.*##' $LIST; sed -i '/^\$/d' $LIST" | at -M "$(date -d "+$days days" +%H:%M) $(date -d "+$days days" +%Y-%m-%d)" 2>/dev/null
+    echo "userdel -r $name >/dev/null 2>&1; sed -i '/^$name:/d' $LIST" | at -M "$(date -d "+$days days" +%H:%M) $(date -d "+$days days" +%Y-%m-%d)" 2>/dev/null
   else
     exp="permanen"
   fi
