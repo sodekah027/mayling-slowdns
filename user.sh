@@ -1,0 +1,88 @@
+#!/bin/bash
+# user.sh - kelola user SSH VPN (add + masa aktif, list, hapus)
+# Aman: tidak menyentuh Marzban. Hanya user SSH sistem.
+set -euo pipefail
+
+DIR=/etc/mayling
+LIST=$DIR/users.list
+GROUP=mayling
+
+c_r() { printf '\e[32m%s\e[0m\n' "$*"; }
+c_y() { printf '\e[33m%s\e[0m\n' "$*"; }
+c_e() { printf '\e[31m%s\e[0m\n' "$*"; }
+pause() { read -rp "Tekan Enter..." _; }
+
+prep() {
+  [ "$(id -u)" = 0 ] || { c_e "root saja"; exit 1; }
+  mkdir -p "$DIR"; touch "$LIST"; chmod 700 "$DIR"; chmod 600 "$LIST"
+  getent group "$GROUP" >/dev/null || groupadd "$GROUP"
+  command -v at >/dev/null || apt-get install -y at
+  systemctl is-active --quiet atd || systemctl enable --now atd
+}
+
+mkpw() {
+  if command -v openssl >/dev/null; then openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 16
+  else tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16; fi
+}
+
+add_user() {
+  prep
+  read -rp "Nama user: " name
+  name=$(echo "$name" | tr -d ' ' | tr 'A-Z' 'a-z')
+  [ -n "$name" ] || { c_e "nama kosong"; return; }
+  if id "$name" >/dev/null 2>&1; then c_e "user $name sudah ada"; return; fi
+  read -rp "Masa aktif hari (0=permanen): " days
+  days=${days:-30}
+  local pw exp
+  pw=$(mkpw)
+  useradd -m -s /bin/bash "$name"
+  echo "$name:$pw" | chpasswd
+  if [ "$days" != 0 ]; then
+    exp=$(date -d "+$days days" +%F)
+    chage -E "$exp" "$name"
+    echo "userdel -r $name >/dev/null 2>&1; sed -i 's#^$name:.*##' $LIST; sed -i '/^\$/d' $LIST" | at -M "$(date -d "+$days days" +%H:%M) $(date -d "+$days days" +%Y-%m-%d)" 2>/dev/null
+  else
+    exp="permanen"
+  fi
+  echo "$name:$exp:$days" >>"$LIST"
+  c_r "OK user dibuat"
+  echo "  user     : $name"
+  echo "  password : $pw"
+  echo "  expired  : $exp"
+}
+
+list_users() {
+  prep
+  [ -s "$LIST" ] || { c_y "belum ada user"; return; }
+  printf '%-18s %-12s %-10s %s\n' USER EXPIRED SISA UID
+  while IFS=: read -r n e d; do
+    [ -n "$n" ] || continue
+    id "$n" >/dev/null 2>&1 || { printf '%-18s %-12s %-10s %s\n' "$n" "$e" "deleted" "-"; continue; }
+    local sisa
+    if [ "$d" = 0 ]; then sisa="permanen"; else
+      sisa=$(( ($(date -d "$e" +%s) - $(date +%s)) / 86400 )); [ "$sisa" -lt 0 ] && sisa="expired"
+    fi
+    printf '%-18s %-12s %-10s %s\n' "$n" "$e" "$sisa" "$(id -u "$n")"
+  done <"$LIST"
+}
+
+del_user() {
+  prep
+  read -rp "Nama user yang dihapus: " name
+  id "$name" >/dev/null 2>&1 || { c_e "tidak ada"; return; }
+  userdel -r "$name" 2>/dev/null || userdel "$name"
+  sed -i "/^$name:/d" "$LIST"
+  c_r "OK $name dihapus"
+}
+
+menu() {
+  while :; do
+    echo; echo "--- Kelola User SSH ---"
+    echo "1) Tambah user"; echo "2) Daftar user"; echo "3) Hapus user"; echo "0) Kembali"
+    read -rp "Pilih: " o
+    case "$o" in 1) add_user; pause;; 2) list_users; pause;; 3) del_user; pause;; 0) break;; *) c_y "?";; esac
+  done
+}
+
+prep
+menu
