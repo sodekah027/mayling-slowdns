@@ -1,7 +1,7 @@
 #!/bin/bash
 # slowdns.sh - SlowDNS (dnstt) di CONTAINER Docker, terhubung ke sshd sidecar.
 # Host tetap bersih: tanpa binary/user/systemd di host. Hanya: dir kunci+config,
-# dua container, satu bridge network, dan satu aturan iptables utk sshd container.
+# dua container, satu bridge network, dan satu aturan iptables utk sshd.
 # Prasyarat: NS <BASE_NS> -> ns.<host> (dibuat install.sh).
 set -euo pipefail
 
@@ -37,7 +37,6 @@ firewall_open() {
   if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
     ufw allow 53/udp comment "$UFW_TUNNEL_COMMENT" >/dev/null 2>&1 || true
   fi
-  # sshd container (172.16.77.2) tak terjangkau ufw: izinkan via INPUT
   iptables -C INPUT -p tcp -s 172.16.77.0/24 --dport "$(conf_get SSH_PORT)" -j ACCEPT 2>/dev/null \
     || iptables -I INPUT -p tcp -s 172.16.77.0/24 --dport "$(conf_get SSH_PORT)" -j ACCEPT
 }
@@ -55,12 +54,15 @@ make_sshd_container() {
   local port; port=$(conf_get SSH_PORT)
   docker rm -f "$SSHD_CT" >/dev/null 2>&1 || true
   docker run -d --name "$SSHD_CT" --restart=always --network "$NET" --ip 172.16.77.2 \
-    -v /etc/ssh:/etc/ssh:ro \
+    -v /etc/passwd:/etc/passwd:ro \
+    -v /etc/shadow:/etc/shadow:ro \
+    -v /etc/group:/etc/group:ro \
     -v /root/.ssh:/root/.ssh:ro \
     -v /home:/home \
-    alpine:3.20 sh -c "apk add --no-cache openssh-server >/dev/null 2>&1; \
+    alpine:3.20 sh -c "apk add --no-cache openssh-server bash >/dev/null 2>&1; \
       ssh-keygen -A >/dev/null 2>&1; \
-      exec /usr/sbin/sshd -D -e -p $port -o PasswordAuthentication=yes"
+      printf 'Port $port\nPasswordAuthentication yes\nPubkeyAuthentication yes\nPermitRootLogin yes\nUseDNS no\n' > /etc/ssh/sshd_config; \
+      exec /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config"
 }
 
 install_server() {
