@@ -12,9 +12,12 @@ c_y() { printf '\e[33m%s\e[0m\n' "$*"; }
 c_e() { printf '\e[31m%s\e[0m\n' "$*"; }
 pause() { read -rp "Tekan Enter..." _; }
 
+# useradd/del mengganti /etc/passwd & shadow via rename -> bind mount basi; restart sidecar
+reload_sshd() { docker restart dnstt-sshd >/dev/null 2>&1 || true; }
+
 prep() {
   [ "$(id -u)" = 0 ] || { c_e "root saja"; exit 1; }
-  mkdir -p "$DIR"; touch "$LIST"; chmod 700 "$DIR"; chmod 600 "$LIST"
+  mkdir -p "$DIR"; touch "$LIST"
   getent group "$GROUP" >/dev/null || groupadd "$GROUP"
   command -v at >/dev/null || apt-get install -y at
   systemctl is-active --quiet atd || systemctl enable --now atd
@@ -33,15 +36,21 @@ add_user() {
   if id "$name" >/dev/null 2>&1; then c_e "user $name sudah ada"; return; fi
   read -rp "Masa aktif hari (0=permanen): " days
   days=${days:-30}
-  local pw exp h
+  local pw exp
   pw=$(mkpw)
   useradd -m -s /bin/bash "$name"
-  h=$(openssl passwd -6 "$pw")
-  usermod -p "$h" "$name" 2>/dev/null || echo "$name:$pw" | chpasswd
+  # hash SHA-512 ($6$) agar terbaca sshd musl/alpine; fallback chpasswd
+  if command -v openssl >/dev/null; then
+    local h; h=$(openssl passwd -6 "$pw")
+    usermod -p "$h" "$name" 2>/dev/null || echo "$name:$pw" | chpasswd
+  else
+    echo "$name:$pw" | chpasswd
+  fi
+  reload_sshd
   if [ "$days" != 0 ]; then
     exp=$(date -d "+$days days" +%F)
     chage -E "$exp" "$name"
-    echo "userdel -r $name >/dev/null 2>&1; sed -i '/^$name:/d' $LIST" | at -M "$(date -d "+$days days" +%H:%M) $(date -d "+$days days" +%Y-%m-%d)" 2>/dev/null
+    echo "userdel -r $name >/dev/null 2>&1 ; sed -i '/^$name:/d' $LIST ; docker restart dnstt-sshd >/dev/null 2>&1" | at -M "$(date -d "+$days days" +%H:%M) $(date -d "+$days days" +%Y-%m-%d)" 2>/dev/null
   else
     exp="permanen"
   fi
@@ -73,6 +82,7 @@ del_user() {
   id "$name" >/dev/null 2>&1 || { c_e "tidak ada"; return; }
   userdel -r "$name" 2>/dev/null || userdel "$name"
   sed -i "/^$name:/d" "$LIST"
+  reload_sshd
   c_r "OK $name dihapus"
 }
 
